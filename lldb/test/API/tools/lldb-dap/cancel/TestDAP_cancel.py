@@ -4,11 +4,12 @@ Test lldb-dap cancel request
 
 import time
 
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase
+from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, use_dedicated_adapter
 from lldbsuite.test.tools.lldb_dap.session_helpers import DAPTestSession
 from lldbsuite.test.tools.lldb_dap.types import *
 
 
+@use_dedicated_adapter("it imports a Python script into the adapter")
 class TestDAP_cancel(DAPTestCaseBase):
     def async_blocking_request(self, session: DAPTestSession, count: int):
         """

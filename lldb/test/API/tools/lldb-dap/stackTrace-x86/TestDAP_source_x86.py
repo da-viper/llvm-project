@@ -5,10 +5,11 @@ Test lldb-dap stack trace containing x86 assembly
 from lldbsuite.test import lldbplatformutil
 from lldbsuite.test.decorators import *
 from lldbsuite.test.lldbtest import line_number
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase
+from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, use_dedicated_adapter
 from lldbsuite.test.tools.lldb_dap.types import LaunchArgs
 
 
+@use_dedicated_adapter("it changes a process-wide setting")
 class TestDAP_stacktrace_x86(DAPTestCaseBase):
     @skipUnlessArch("x86_64")
     @skipUnlessPlatform(["linux"] + lldbplatformutil.getDarwinOSTriples())

@@ -10,11 +10,9 @@ class TestDAP_commands(DAPTestCaseBase):
     def test_command_directive_quiet_on_success(self):
         program = self.getBuildArtifact("a.out")
         quiet_command = (
-            "settings set target.show-hex-variable-values-with-leading-zeroes false"
+            "settings show target.show-hex-variable-values-with-leading-zeroes"
         )
-        visible_command = (
-            "settings set target.show-hex-variable-values-with-leading-zeroes true"
-        )
+        visible_command = "settings show target.disable-aslr"
         commands = [f"?{quiet_command}", visible_command]
         session = self.build_and_create_session()
         process_event = session.launch(
@@ -40,7 +38,7 @@ class TestDAP_commands(DAPTestCaseBase):
     ):
         program = self.getBuildArtifact("a.out")
         quiet_command = (
-            "settings set target.show-hex-variable-values-with-leading-zeroes false"
+            "settings show target.show-hex-variable-values-with-leading-zeroes"
         )
         fake_command = "settings set foo bar"
         commands = [f"?!{quiet_command}", f"!{fake_command}"]
@@ -76,7 +74,7 @@ class TestDAP_commands(DAPTestCaseBase):
     def test_command_directive_abort_on_error_attach_commands(self):
         program = self.getBuildArtifact("a.out")
         quiet_command = (
-            "settings set target.show-hex-variable-values-with-leading-zeroes false"
+            "settings show target.show-hex-variable-values-with-leading-zeroes"
         )
         fake_command = "settings set foo bar"
         session = self.build_and_create_session()

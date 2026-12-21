@@ -7,10 +7,11 @@ from typing import List, Optional
 
 from lldbsuite.test.decorators import *
 from lldbsuite.test.tools.lldb_dap.types import LaunchArgs, VariablesArgs
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase
+from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, use_dedicated_adapter
 
 
 @requireDarwin
+@use_dedicated_adapter("it changes a process-wide setting")
 class TestDAP_variables_darwin_dwarf_missing_obj(DAPTestCaseBase):
     # The tests delete main.o from their build.
     SHARED_BUILD_TESTCASE = False

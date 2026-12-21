@@ -7,7 +7,7 @@ from typing import Optional, Union
 
 from lldbsuite.test.decorators import *
 from lldbsuite.test.lldbtest import line_number
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase
+from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, use_dedicated_adapter
 from lldbsuite.test.tools.lldb_dap.session_helpers import (
     ExpectEval,
     FrameContext,
@@ -17,6 +17,7 @@ from lldbsuite.test.tools.lldb_dap.types import EvaluateContext, LaunchArgs, Val
 
 
 @skipIfWasm  # no expression evaluation
+@use_dedicated_adapter("its `script print` output can reach other sessions")
 class TestDAP_evaluate(DAPTestCaseBase):
     # The frame that `assert_eval*` functions calls evaluate in.
     _eval_frame: Optional[FrameContext] = None

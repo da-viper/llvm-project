@@ -1,9 +1,10 @@
 from lldbsuite.test.decorators import *
 from lldbsuite.test.lldbtest import line_number
 from lldbsuite.test.tools.lldb_dap.types import LaunchArgs
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase
+from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, use_dedicated_adapter
 
 
+@use_dedicated_adapter("it imports a formatter script into the adapter")
 class TestDAP_variables_children(DAPTestCaseBase):
     def test_get_num_children(self):
         """Test that GetNumChildren is not called for formatters not producing indexed children."""

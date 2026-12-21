@@ -4,12 +4,13 @@ Test lldb-dap launch request.
 
 from lldbsuite.test.decorators import *
 from lldbsuite.test.tools.lldb_dap.types import LaunchArgs, Console
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase
+from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, use_dedicated_adapter
 from typing import List
 
 
 @skipIfBuildType(["debug"])
 @requireWindows
+@use_dedicated_adapter("it changes a process-wide setting")
 class TestDAP_launch_win_debug_heap(DAPTestCaseBase):
     """
     Test that lldb-dap respects the debug heap setting on Windows when launching in an integrated terminal.

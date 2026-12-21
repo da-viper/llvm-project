@@ -5,9 +5,10 @@ Test variables with summary.
 from lldbsuite.test.decorators import *
 from lldbsuite.test.lldbtest import line_number
 from lldbsuite.test.tools.lldb_dap.types import LaunchArgs
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase
+from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, use_dedicated_adapter
 
 
+@use_dedicated_adapter("it adds a process-wide type summary")
 class TestDAP_variables_summary(DAPTestCaseBase):
     def test_summary_no_value(self):
         """A variable whose summary formatter hides the value should only show

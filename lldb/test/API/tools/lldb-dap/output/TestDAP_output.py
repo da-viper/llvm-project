@@ -5,9 +5,10 @@ Test lldb-dap output events
 from lldbsuite.test.decorators import *
 from lldbsuite.test.lldbtest import line_number
 from lldbsuite.test.tools.lldb_dap.types import LaunchArgs
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase
+from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, use_dedicated_adapter
 
 
+@use_dedicated_adapter("python interpreter IO output can reach other sessions")
 class TestDAP_output(DAPTestCaseBase):
     @skipIfWindows
     @skipIfWasm  # WASI block buffers a redirected stdout, so the writes arrive out of order

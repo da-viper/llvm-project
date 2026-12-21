@@ -5,9 +5,10 @@ Test lldb-dap launch request.
 import re
 
 from lldbsuite.test.tools.lldb_dap.types import LaunchArgs
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase
+from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, use_dedicated_adapter
 
 
+@use_dedicated_adapter("it sets `target.source-map` for every target")
 class TestDAP_launch_sourceMap(DAPTestCaseBase):
     """
     Tests the "sourceMap" is appended to the target.source-map, keeping the

@@ -31,7 +31,7 @@ class TestDAP_launch_extra_launch_commands(DAPTestCaseBase):
         ]
         initCommands = ["target list", "platform list"]
         preRunCommands = ["image list a.out", "image dump sections a.out"]
-        postRunCommands = ['script print("hello world")']
+        postRunCommands = ["script pass"]
         stopCommands = ["frame variable", "bt"]
         exitCommands = ["expr 2+3", "expr 3+4"]
 

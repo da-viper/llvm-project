@@ -112,7 +112,8 @@ class TestDAP_attachCommands(DAPTestCaseBase):
 
         attach_args = AttachArgs(
             program=program,
-            attachCommands=['script print("oops, forgot to attach to a process...")'],
+            # A command that succeeds without attaching to a process.
+            attachCommands=["settings show prompt"],
         )
         pending_attach = session.send_request(attach_args)
         session.verify_configuration_done(expected_success=False)

@@ -9,7 +9,11 @@ import unittest
 from lldbsuite.test.decorators import *
 from lldbsuite.test.lldbtest import line_number
 from lldbsuite.test.tools.lldb_dap.types import LaunchArgs
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, DAPTestSession
+from lldbsuite.test.tools.lldb_dap import (
+    DAPTestCaseBase,
+    DAPTestSession,
+    use_dedicated_adapter,
+)
 from lldbsuite.test.skip_reason import UnsupportedReason
 
 requirePsutil = unittest.skipUnless(
@@ -118,6 +122,7 @@ class TestDAP_console(DAPTestCaseBase):
     @requireNotWindows("requires lldb-server")
     @requirePsutil
     @requireNotWasm("the test signals the debug server, which for Wasm is the runtime")
+    @use_dedicated_adapter("it looks for its debugserver among its subprocesses")
     def test_exit_status_message_sigterm(self):
         import psutil
 

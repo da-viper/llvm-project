@@ -8,12 +8,17 @@ The throttling check is covered by `lldb/unittests/DAP/ProgressEventTest.cpp`.
 """
 
 from lldbsuite.test.decorators import *
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, DAPTestSession
+from lldbsuite.test.tools.lldb_dap import (
+    DAPTestCaseBase,
+    DAPTestSession,
+    use_dedicated_adapter,
+)
 from lldbsuite.test.tools.lldb_dap.types import *
 
 _ProgressEvent = Union[ProgressStartEvent, ProgressUpdateEvent, ProgressEndEvent]
 
 
+@use_dedicated_adapter("it imports a Python script into the adapter")
 class TestDAP_Progress(DAPTestCaseBase):
     def collect_progress_events(self, session: DAPTestSession, *, after):
         """Collect ProgressXXXX events between `after` and the next ProgressEndEvent."""

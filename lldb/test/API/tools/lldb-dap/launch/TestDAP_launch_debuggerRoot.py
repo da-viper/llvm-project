@@ -6,9 +6,10 @@ import os
 
 from lldbsuite.test import lldbplatformutil
 from lldbsuite.test.tools.lldb_dap.types import LaunchArgs
-from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase
+from lldbsuite.test.tools.lldb_dap import DAPTestCaseBase, use_dedicated_adapter
 
 
+@use_dedicated_adapter("debuggerRoot changes the adapter's working directory")
 class TestDAP_launch_debuggerRoot(DAPTestCaseBase):
     """
     Tests the "debuggerRoot" will change the working directory of

@@ -25,7 +25,7 @@ class TestDAP_launch_disableASLR(DAPTestCaseBase):
             LaunchArgs(
                 program,
                 disableASLR=disable_aslr,
-                initCommands=[setting_command],
+                preRunCommands=[setting_command],
                 launchCommands=[
                     "settings show target.disable-aslr",
                     "process launch --stop-at-user-entry --disable-aslr false",
