@@ -48,7 +48,7 @@ from .types import (
     dict_to_message,
 )
 from .utils import (
-    DebugAdapter,
+    DAPConnection,
     EventHistory,
     MessageHandler,
     OutputBuffer,
@@ -213,7 +213,7 @@ class Session:
     def __init__(
         self,
         test_dir: Path,
-        adapter: DebugAdapter,
+        connection: DAPConnection,
         message_timeout: float,
         process_spawner: SubProcessSpawner,
         logger: logging.Logger,
@@ -226,8 +226,7 @@ class Session:
         self._state = _DAPSessionState()
 
         self._event_history = EventHistory(self._message_timeout)
-        self._adapter = adapter
-        self._connection = adapter.create_connection()
+        self._connection = connection
         self._logger = logger.getChild(self._connection.id)
 
         def on_connection_closed(err: Optional[Exception]):

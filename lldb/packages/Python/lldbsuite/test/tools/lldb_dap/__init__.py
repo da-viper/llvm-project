@@ -1,6 +1,12 @@
-from .testcase import DAPTestCaseBase
 from .session_helpers import DAPTestSession, ExpectEval, ExpectVar
-from .utils import DAPConnection, DebugAdapter, DebugAdapterOptions
+from .testcase import DAPTestCaseBase, use_dedicated_adapter
+from .utils import (
+    DAPConnection,
+    DebugAdapter,
+    DebugAdapterOptions,
+    ServerDebugAdapter,
+    StdioDebugAdapter,
+)
 
 __all__ = [
     "DAPConnection",
@@ -10,4 +16,7 @@ __all__ = [
     "DebugAdapterOptions",
     "ExpectEval",
     "ExpectVar",
+    "ServerDebugAdapter",
+    "StdioDebugAdapter",
+    "use_dedicated_adapter",
 ]

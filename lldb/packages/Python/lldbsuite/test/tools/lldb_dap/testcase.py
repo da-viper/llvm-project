@@ -9,7 +9,13 @@ import lldbgdbserverutils
 
 from .session_helpers import DAPTestSession
 from .types import AnyResponse, ErrorResponse, Response
-from .utils import DebugAdapter, DebugAdapterOptions
+from .utils import (
+    DebugAdapter,
+    DebugAdapterOptions,
+    ServerDebugAdapter,
+    StdioDebugAdapter,
+    kill_adapter,
+)
 
 
 def strtobool(val: str) -> bool:
@@ -22,6 +28,17 @@ def strtobool(val: str) -> bool:
 
 
 T = TypeVar("T")
+
+
+def use_dedicated_adapter(reason: str):
+    if not isinstance(reason, str) or not reason:
+        raise TypeError("use_dedicated_adapter needs a valid reason.")
+
+    def decorate(test_item):
+        test_item.__dedicated_adapter_reason__ = reason
+        return test_item
+
+    return decorate
 
 
 class DAPTestCaseBase(Base, metaclass=LLDBTestCaseFactory):
@@ -81,7 +98,7 @@ class DAPTestCaseBase(Base, metaclass=LLDBTestCaseFactory):
         self.addTearDownHook(close_log)
 
     def __adapter_for_new_session(self) -> DebugAdapter:
-        if self._adapter is not None and self._adapter.is_server:
+        if isinstance(self._adapter, ServerDebugAdapter):
             return self._adapter
 
         self._adapter = self.create_debug_adapter()
@@ -94,13 +111,16 @@ class DAPTestCaseBase(Base, metaclass=LLDBTestCaseFactory):
     ) -> DAPTestSession:
         if adapter is None:
             adapter = self.__adapter_for_new_session()
-        self.assertTrue(adapter.is_alive, "expected adapter process is alive.")
+
+        if adapter.owns_the_process:
+            is_alive = adapter.process.poll() is None
+            self.assertTrue(is_alive, "expected adapter process is alive.")
 
         build_dir = Path(self.getBuildDir())
         session = DAPTestSession(
             self,
             build_dir,
-            adapter,
+            adapter.create_connection(),
             message_timeout=self.DEFAULT_TIMEOUT,
             process_spawner=self.spawnSubprocess,  # type: ignore
             logger=self.logger,
@@ -129,13 +149,14 @@ class DAPTestCaseBase(Base, metaclass=LLDBTestCaseFactory):
         self.build()
         return self.create_session(adapter, disconnect_automatically)
 
-    def __do_create_debug_adapter(
-        self, adapter_options: DebugAdapterOptions
-    ) -> DebugAdapter:
-        lldb_dap_exe = self.lldb_dap_exe
+    def __resolve_adapter_options(
+        self, options: Optional[DebugAdapterOptions]
+    ) -> DebugAdapterOptions:
+        """Apply default commands and log files each adapter should run with."""
+        options = options or DebugAdapterOptions()
 
-        if adapter_options.log_file:
-            log_file = adapter_options.log_file
+        if options.log_file:
+            log_file = options.log_file
         else:
             count = self._debug_adapter_count
             suffix = f"-{count}" if count else ""
@@ -143,69 +164,73 @@ class DAPTestCaseBase(Base, metaclass=LLDBTestCaseFactory):
             self.log_files.append(log_file)
 
         self._debug_adapter_count += 1
-        cwd = adapter_options.cwd or self.getBuildDir()
+        cwd = options.cwd or self.getBuildDir()
         pre_init_commands = self.setUpCommands()
-        pre_init_commands.extend(adapter_options.pre_init_commands or [])
-
-        adapter_options = adapter_options.clone(
+        pre_init_commands.extend(options.pre_init_commands)
+        return options.clone(
             log_file=log_file, cwd=cwd, pre_init_commands=pre_init_commands
         )
-        adapter = DebugAdapter(executable=lldb_dap_exe, opts=adapter_options)
-        self.assertTrue(adapter.is_alive, "adapter should be running after creation.")
 
-        def cleanup_adapter():
-            if adapter.is_alive:
-                self.logger.info("Manually killing debug adapter.")
-                adapter.kill()
+    def __shared_debug_adapter(self) -> Optional[ServerDebugAdapter]:
+        url = os.environ.get("LLDBDAP_SHARED_SERVER_URL")
+        if not url:
+            return None
 
-            # The debug adapter may have a reason the test failed.
-            stderr = adapter.process.stderr
-            if stderr and not stderr.closed:
-                if err_str := stderr.read().decode():
-                    self.logger.debug("The adapter stderr: \n%s", err_str)
+        test_method = getattr(self, self._testMethodName)
+        for test_item in (test_method, type(self)):
+            if reason := getattr(test_item, "__dedicated_adapter_reason__", None):
+                self.logger.info("Using a dedicated lldb-dap: %s", reason)
+                return None
 
-            stdout = adapter.process.stdout
-            if stdout and not stdout.closed:
-                if err_str := stdout.read().decode():
-                    self.logger.debug("The adapter stdout: \n%s", err_str)
-
-        self.addTearDownHook(cleanup_adapter)
-        return adapter
+        log = os.environ.get("LLDBDAP_SHARED_SERVER_LOG")
+        self.logger.info("Using the shared lldb-dap server at %s, log: %s", url, log)
+        return ServerDebugAdapter.from_url(url)
 
     def create_debug_adapter(
         self, options: Optional[DebugAdapterOptions] = None
     ) -> DebugAdapter:
-        """Create a debug adapter, picking either stdio or server depending
-        on the LLDBDAP_RUN_AS_SERVER env flag."""
+        """Returns an adapter to create a session with.
+
+        The adapter can be one of the following:
+            - a shared server adapter that lit started, with the connection URL
+              in the environment variable `LLDBDAP_SHARED_SERVER_URL`.
+            - a new server adapter if the environment variable `LLDBDAP_RUN_AS_SERVER` is set.
+            - a new stdio adapter otherwise.
+
+        Tests can opt out of using the lit shared adapter if for some reason they require a
+        dedicated adapter, such as testing a killed adapter or changing global lldb settings
+        (e.g. Python formatters). The test case, or method should be decorated with
+        `use_dedicated_adapter`.
+        """
+        if options is None:
+            if shared_adapter := self.__shared_debug_adapter():
+                return shared_adapter
         if self.run_as_server:
             return self.create_server_debug_adapter(options)
-
         return self.create_stdio_debug_adapter(options)
 
     def create_stdio_debug_adapter(
-        self, adapter_options: Optional[DebugAdapterOptions] = None
-    ) -> DebugAdapter:
-        """Forces the adapter to stdio mode. the DebugAdapter class handles the validation"""
-        adapter_options = adapter_options or DebugAdapterOptions()
-        self.assertIsNone(
-            adapter_options.connection, "'connection' cannot be used with stdio mode."
-        )
-
-        adapter = self.__do_create_debug_adapter(adapter_options)
-        self.assertFalse(adapter.is_server, "adapter should be using stdio.")
+        self, options: Optional[DebugAdapterOptions] = None
+    ) -> StdioDebugAdapter:
+        options = self.__resolve_adapter_options(options)
+        adapter = StdioDebugAdapter(self.lldb_dap_exe, options)
+        self.addTearDownHook(lambda: kill_adapter(adapter.process, self.logger))
         return adapter
 
     def create_server_debug_adapter(
-        self, adapter_options: Optional[DebugAdapterOptions] = None
-    ) -> DebugAdapter:
-        """Forces the adapter to server mode. the DebugAdapter class handles the validation."""
-        adapter_options = adapter_options or DebugAdapterOptions()
-        adapter_options = adapter_options.clone(
-            connection=adapter_options.connection or "listen://localhost:0",
-            connection_timeout=adapter_options.connection_timeout or 10,
+        self,
+        options: Optional[DebugAdapterOptions] = None,
+        connection: str = "listen://localhost:0",
+        connection_timeout: Optional[int] = 10,
+    ) -> ServerDebugAdapter:
+        options = self.__resolve_adapter_options(options)
+        adapter = ServerDebugAdapter.start(
+            self.lldb_dap_exe,
+            options,
+            connection=connection,
+            connection_timeout=connection_timeout,
         )
-        adapter = self.__do_create_debug_adapter(adapter_options)
-        self.assertTrue(adapter.is_server, "adapter should run as a server.")
+        self.addTearDownHook(lambda: kill_adapter(adapter.process, self.logger))
         return adapter
 
     def get_debug_server_path(self) -> Optional[Path]:

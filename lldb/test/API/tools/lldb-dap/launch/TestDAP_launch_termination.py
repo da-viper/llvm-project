@@ -15,9 +15,7 @@ class TestDAP_launch_termination(DAPTestCaseBase):
 
     @requireSocketPermission
     def test_termination_socket(self):
-        adapter = self.create_server_debug_adapter(
-            DebugAdapterOptions(connection="listen://localhost:0", connection_timeout=1)
-        )
+        adapter = self.create_server_debug_adapter(connection_timeout=1)
         self.do_test_termination(adapter)
 
     def test_termination_stdio(self):
@@ -26,7 +24,9 @@ class TestDAP_launch_termination(DAPTestCaseBase):
 
     def do_test_termination(self, adapter: DebugAdapter):
         # The underlying lldb-dap process must be alive.
-        self.assertTrue(adapter.is_alive, f"adapter is dead: {adapter.process.args}")
+        self.assertIsNone(
+            adapter.process.poll(), f"adapter is dead: {adapter.process.args!r}"
+        )
         session = self.create_session(adapter, disconnect_automatically=False)
 
         session.initialize_sequence(session.initialize_args)

@@ -11,8 +11,7 @@ EXIT_SUCCESS = 0
 class TestDAP_io(DAPTestCaseBase):
     def launch(self):
         adapter = self.create_stdio_debug_adapter()
-        self.assertTrue(adapter.is_alive)
-        self.assertIsNotNone(adapter.process)
+        self.assertIsNone(adapter.process.poll())
 
         process = adapter.process
         self.assertIsNotNone(process.stdin)

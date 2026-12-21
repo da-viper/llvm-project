@@ -93,7 +93,7 @@ from .types import (
     WriteMemoryArgs,
 )
 from .session import PendingResponse, Session
-from .utils import DebugAdapter, SubProcessSpawner
+from .utils import DAPConnection, SubProcessSpawner
 
 T = TypeVar("T")
 
@@ -639,12 +639,12 @@ class DAPTestSession(Session):
         self,
         test_case: unittest.TestCase,
         test_dir: Path,
-        adapter: DebugAdapter,
+        connection: DAPConnection,
         message_timeout: float,
         process_spawner: SubProcessSpawner,
         logger: logging.Logger,
     ):
-        super().__init__(test_dir, adapter, message_timeout, process_spawner, logger)
+        super().__init__(test_dir, connection, message_timeout, process_spawner, logger)
         self.test_case = test_case
 
         # The default features that lldb supports.

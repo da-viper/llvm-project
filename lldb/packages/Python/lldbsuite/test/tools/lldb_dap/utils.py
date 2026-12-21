@@ -6,6 +6,7 @@ import contextlib
 import io
 import itertools
 import json
+import logging
 import os
 import socket
 import subprocess
@@ -14,7 +15,7 @@ import time
 from concurrent.futures import Future
 from dataclasses import asdict, dataclass, field, replace
 from pprint import pformat
-from typing import IO, Callable, Optional, Protocol, Tuple, Type
+from typing import IO, Callable, Optional, Protocol, Tuple, Type, Union
 
 from .types import (
     AnyEvent,
@@ -47,15 +48,8 @@ class DebugAdapterOptions:
     args: list[str] = field(default_factory=list)
     env: dict[str, str] = field(default_factory=dict)
     cwd: Optional[str] = None
-    pre_init_commands: Optional[list[str]] = None
+    pre_init_commands: list[str] = field(default_factory=list)
     log_file: Optional[str] = None
-    # sever_mode related options.
-    connection: Optional[str] = None
-    connection_timeout: Optional[int] = None
-
-    @property
-    def run_as_server(self):
-        return self.connection is not None
 
     def clone(self, **kwargs) -> DebugAdapterOptions:
         """Returns a copy with the given fields overridden."""
@@ -66,101 +60,137 @@ class DebugAdapterOptions:
 
     def __post_init__(self):
         # Check connection options is not in args.
-        if "--connection" in self.args or "--connection-timeout" in self.args:
-            raise DAPError(
-                f"--connection in adapter options, use the connection field instead {self}"
-            )
-
-        if not self.run_as_server and self.connection_timeout is not None:
-            raise DAPError(
-                f"'--connection-timeout' option can only be used when a connection is specified: {self}"
-            )
+        for arg in self.args:
+            if arg.startswith(("--connection", "--connection-timeout")):
+                raise DAPError(
+                    f"{arg} is not allowed in DebugAdapterOptions.args, "
+                    "use `create_server_debug_adapter` to create a server adapter."
+                )
 
 
-class DebugAdapter:
-    """Spawns and owns the lifetime of lldb-dap binary"""
+def _spawn_adapter(
+    executable: str, options: DebugAdapterOptions, server_args: list[str]
+) -> subprocess.Popen[bytes]:
+    process_args = [executable, *options.args]
+    for command in options.pre_init_commands:
+        process_args.extend(["--pre-init-command", command])
+    process_args.extend(server_args)
 
-    _listening_uri: Optional[str]
+    process_env = os.environ.copy()
+    process_env.update(options.env)
+    if log_file := options.log_file:
+        process_env["LLDBDAP_LOG"] = log_file
 
-    def __init__(self, executable: str, opts: DebugAdapterOptions):
-        self.executable = executable
-        self._connection_count = 0
-        self._is_server = opts.run_as_server
+    return subprocess.Popen(
+        process_args,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=process_env,
+        cwd=options.cwd,
+    )
 
-        # Setup the process args.
-        process_args = [self.executable]
-        process_args.extend(opts.args)
 
-        if pre_init_commands := opts.pre_init_commands:
-            for command in pre_init_commands:
-                process_args.extend(["--pre-init-command", command])
+def kill_adapter(
+    process: subprocess.Popen[bytes], logger: Optional[logging.Logger] = None
+):
+    if process.poll() is None:
+        if logger:
+            logger.info("Manually killing debug adapter.")
+        process.terminate()
+        try:
+            process.wait(timeout=2.0)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
 
-        # Verify we are using the correct args in stdio or server mode.
-        if opts.run_as_server:
-            process_args.extend(["--connection", opts.connection])  # type: ignore
-            if opts.connection_timeout:
-                connection_timeout = str(opts.connection_timeout)
-                process_args.extend(["--connection-timeout", connection_timeout])
+    if not logger:
+        return
 
-        # Setup process environment.
-        process_env = os.environ.copy()
-        process_env.update(opts.env)
-        if log_file := opts.log_file:
-            process_env["LLDBDAP_LOG"] = log_file
+    logger.debug("The adapter launch args:\n%s", process.args)
+    stderr = process.stderr
+    if stderr and not stderr.closed:
+        if err_str := stderr.read().decode():
+            logger.debug("The adapter stderr: \n%s", err_str)
 
-        self._process = subprocess.Popen(
-            process_args,
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=process_env,
-            cwd=opts.cwd,
-        )
-        assert self.is_alive, "expected running process"
+    stdout = process.stdout
+    if stdout and not stdout.closed:
+        if out_str := stdout.read().decode():
+            logger.debug("The adapter stdout: \n%s", out_str)
 
-        if self.is_server:
-            self._listening_uri = self._read_listening_uri()
-        else:
-            self._listening_uri = None
+
+class StdioDebugAdapter:
+    """lldb-dap over its stdin/stdout: one session only."""
+
+    def __init__(self, executable: str, options: DebugAdapterOptions):
+        self.process = _spawn_adapter(executable, options, [])
+        self._created_connection: bool = False
+
+    @property
+    def owns_the_process(self) -> bool:
+        return True
 
     def create_connection(self) -> DAPConnection:
-        if self.is_server:
-            assert self._listening_uri is not None
-            connection_id = f"conn{self._connection_count}"
-            self._connection_count += 1
-            return DAPConnection.from_url(connection_id, self._listening_uri)
-
-        if self._connection_count > 0:
+        if self._created_connection:
             raise DAPError("Cannot create multiple connections in stdio mode")
-        self._connection_count += 1
-        return DAPConnection.from_process(self._process)
+
+        self._created_connection = True
+        return DAPConnection.from_process(self.process)
+
+
+class ServerDebugAdapter:
+    def __init__(self, url: str, process: Optional[subprocess.Popen[bytes]]):
+        self.url: str = url
+        self._process: Optional[subprocess.Popen[bytes]] = process
+        self._connection_count: int = 0
+
+    @classmethod
+    def from_url(cls, url: str) -> ServerDebugAdapter:
+        """A server someone else started, listening at `url`."""
+        return cls(url, None)
+
+    @classmethod
+    def start(
+        cls,
+        executable: str,
+        options: DebugAdapterOptions,
+        *,
+        connection: str,
+        connection_timeout: Optional[int],
+    ) -> ServerDebugAdapter:
+        args = ["--connection", connection]
+        if connection_timeout is not None:
+            args.extend(["--connection-timeout", str(connection_timeout)])
+        process = _spawn_adapter(executable, options, args)
+
+        try:
+            return cls(cls._read_listening_uri(process), process)
+        except BaseException:
+            kill_adapter(process)
+            raise
 
     @property
-    def is_server(self):
-        return self._is_server
+    def owns_the_process(self) -> bool:
+        return self._process is not None
 
     @property
-    def is_alive(self):
-        return self._process.poll() is None
-
-    @property
-    def process(self):
+    def process(self) -> subprocess.Popen[bytes]:
+        if self._process is None:
+            raise DAPError(f"the server at {self.url} is not owned by the current test")
         return self._process
 
-    def kill(self):
-        self._process.terminate()
-        try:
-            self._process.wait(timeout=2.0)
-        except subprocess.TimeoutExpired:
-            self._process.kill()
-            self._process.wait()
+    def create_connection(self) -> DAPConnection:
+        connection_id = f"conn{self._connection_count}"
+        self._connection_count += 1
+        return DAPConnection.from_url(connection_id, self.url)
 
-    def _read_listening_uri(self) -> str:
+    @staticmethod
+    def _read_listening_uri(process: subprocess.Popen[bytes]) -> str:
         # lldb-dap will print the listening address once the listener is
         # made to stdout. The listener is formatted like
         # `connection://host:port` or `unix-connection:///path`.
         expected_prefix = "Listening for: "
-        process_stdout = self._process.stdout
+        process_stdout = process.stdout
         if process_stdout is None:
             raise AttributeError("expected the process stdout to be a PIPE")
 
@@ -169,10 +199,10 @@ class DebugAdapter:
             # Check if there is a message in stderr.
             err = ""
             with contextlib.suppress(Exception):
-                if process_stderr := self.process.stderr:
+                if process_stderr := process.stderr:
                     err = process_stderr.read().decode()
             raise EOFError(
-                f"Unexpected End of file for process {self.process.args},\n"
+                f"Unexpected End of file for process {process.args},\n"
                 f"process stderr: {err}"
             )
 
@@ -188,6 +218,9 @@ class DebugAdapter:
         # If the listener expanded into multiple addresses, use the first.
         uri = out.rstrip("\r\n").split(",", 1)[0]
         return uri
+
+
+DebugAdapter = Union[StdioDebugAdapter, ServerDebugAdapter]
 
 
 class EventHistory:

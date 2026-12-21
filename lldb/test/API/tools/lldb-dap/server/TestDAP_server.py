@@ -105,7 +105,7 @@ class TestDAP_server(DAPTestCaseBase):
         # The connection timeout should not cut off the debug session.
         session = self.create_session(adapter, disconnect_automatically=False)
         self.run_debug_session(session, "Alice", sleep_seconds_in_middle=1.2)
-        self.assertTrue(adapter.is_alive, "expected the server to be running")
+        self.assertIsNone(adapter.process.poll(), "expected the server to be running")
 
     @skipIfWindows
     def test_connection_timeout_multiple_sessions(self):
@@ -134,7 +134,7 @@ class TestDAP_server(DAPTestCaseBase):
 
         # Wait for longer than the connection timeout.
         time.sleep(connection_timeout + 1)
-        self.assertTrue(adapter.is_alive, "expected the server to be running")
+        self.assertIsNone(adapter.process.poll(), "expected the server to be running")
         self.continue_to_exit_and_disconnect(session2, "Bob")
 
         # The server shuts down once the connection timeout passes after the
@@ -218,10 +218,9 @@ class TestDAP_server(DAPTestCaseBase):
         session2.continue_to_exit()
 
     def start_server(self, connection: str, connection_timeout: int = 30):
-        options = DebugAdapterOptions(
+        return self.create_server_debug_adapter(
             connection=connection, connection_timeout=connection_timeout
         )
-        return self.create_server_debug_adapter(options)
 
     def launch_to_breakpoint(self, session: DAPTestSession, name: str):
         program = self.getBuildArtifact("a.out")
